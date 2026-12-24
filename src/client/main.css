@@ -11,6 +11,16 @@
   --unsung: hsla(var(--h), 45%, 95%, 0.42);
   --ink-soft: hsl(var(--h), 18%, 72%);
   --edge: 4vmin;
+  /* The cover is square and as wide as the panel, and everything under it is sized from it.
+     Under the cover sits about 0.69 of its height plus 10.2vh of gaps and 144px of fixed rows,
+     so this is the largest cover that still leaves room for two title lines and the volume row. */
+  --cover: max(150px, min(27vw - var(--edge), (89.8vh - 2 * var(--edge) - 144px) / 1.689));
+  --title: clamp(20px, 0.092 * var(--cover), 40px);
+  --artist: clamp(16px, 0.064 * var(--cover), 28px);
+  --clock: clamp(15px, 0.054 * var(--cover), 22px);
+  --main-button: clamp(58px, 0.31 * var(--cover), 108px);
+  --side-button: clamp(48px, 0.25 * var(--cover), 88px);
+  --panel: calc(var(--cover) + var(--edge));
   --line: clamp(30px, 4.9vw, 88px);
   color-scheme: dark;
 }
@@ -31,7 +41,7 @@ body {
 }
 
 /* The song sits on the right, away from the driver; it stays first in the document for the phone layout. */
-body[data-song] { grid-template-columns: minmax(0, 1fr) minmax(0, 27vw); }
+body[data-song] { grid-template-columns: minmax(0, 1fr) minmax(0, var(--panel)); }
 body[data-song] #stage { grid-area: 1 / 1; }
 
 .song {
@@ -42,10 +52,9 @@ body[data-song] #stage { grid-area: 1 / 1; }
   min-height: 0;
 }
 
-/* The cover is always as wide as the panel. On low screens it gets shorter and is cropped, so the title and the buttons keep their room. */
+/* Always square and as wide as the panel; on low screens the whole panel gets narrower instead. */
 .art {
-  flex: 0 1 auto;
-  min-height: 0;
+  flex: none;
   margin-top: auto;
   width: 100%;
   aspect-ratio: 1;
@@ -57,7 +66,7 @@ body[data-song] #stage { grid-area: 1 / 1; }
 .meta { flex: none; margin-top: 3vh; overflow: hidden; }
 
 h1 {
-  font-size: clamp(20px, 2.3vw, 40px);
+  font-size: var(--title);
   font-weight: 650;
   line-height: 1.15;
   display: -webkit-box;
@@ -68,7 +77,7 @@ h1 {
 
 #artist {
   margin-top: 0.3em;
-  font-size: clamp(16px, 1.6vw, 28px);
+  font-size: var(--artist);
   color: var(--ink-soft);
   white-space: nowrap;
   overflow: hidden;
@@ -81,7 +90,7 @@ h1 {
   display: flex;
   justify-content: space-between;
   margin-top: 8px;
-  font-size: clamp(15px, 1.35vw, 22px);
+  font-size: var(--clock);
   font-weight: 550;
   line-height: 1.2;
   color: var(--ink-soft);
@@ -100,10 +109,10 @@ button {
   touch-action: manipulation;
 }
 button svg { width: 34px; height: 34px; }
-.controls button { flex: none; width: clamp(56px, 6.3vw, 88px); height: clamp(56px, 6.3vw, 88px); border-radius: 50%; }
+.controls button { flex: none; width: var(--side-button); height: var(--side-button); border-radius: 50%; }
 .controls .buttons button { background: var(--raised); }
 .controls .buttons svg { width: 60%; height: 60%; }
-.controls .buttons .main { width: clamp(68px, 7.7vw, 108px); height: clamp(68px, 7.7vw, 108px); background: var(--ink); color: var(--ground); }
+.controls .buttons .main { width: var(--main-button); height: var(--main-button); background: var(--ink); color: var(--ground); }
 .controls .buttons .main svg { width: 48%; height: 48%; }
 .controls .buttons button:active, .volume button:active { background: var(--pressed); }
 .controls .buttons .main:active { background: var(--ink-soft); }
@@ -255,7 +264,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--ink); outline-o
 
 @media (orientation: landscape) {
   body[data-song][data-panel="hidden"] { grid-template-columns: minmax(0, 1fr); }
-  body[data-song][data-panel="left"] { grid-template-columns: minmax(0, 27vw) minmax(0, 1fr); }
+  body[data-song][data-panel="left"] { grid-template-columns: minmax(0, var(--panel)) minmax(0, 1fr); }
   body[data-song][data-panel="left"] #stage { grid-area: 1 / 2; }
   body[data-song][data-panel="left"] .song { grid-area: 1 / 1; padding: var(--edge) 0 var(--edge) var(--edge); }
 }
@@ -292,7 +301,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--ink); outline-o
 
 /* Short browser windows: the controls keep their size, the cover gives way. */
 @media (orientation: landscape) and (max-height: 740px) {
-  .art { max-height: 28vh; }
+  :root { --cover: max(150px, min(27vw - var(--edge), (91vh - 2 * var(--edge) - 144px) / 1.583)); }
   h1 { -webkit-line-clamp: 1; }
   .time, .controls { margin-top: 2vh; }
   .volume { margin-top: 0; }
