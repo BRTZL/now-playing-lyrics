@@ -8,7 +8,8 @@
   --raised: hsl(var(--h), var(--s), 22%);
   --pressed: hsl(var(--h), var(--s), 32%);
   --ink: hsl(var(--h), 45%, 95%);
-  --unsung: hsla(var(--h), 45%, 95%, 0.42);
+  /* Solid on purpose: the boxes of neighbouring words overlap, and Safari paints a see-through colour twice there, which shows as bands. */
+  --unsung: hsl(var(--h), calc(var(--s) * 0.35 + 1%), 46%);
   --ink-soft: hsl(var(--h), 18%, 72%);
   --edge: 4vmin;
   /* The cover is square and as wide as the panel, and everything under it is sized from it.
