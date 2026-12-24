@@ -1,13 +1,14 @@
 {
   "name": "now-playing-lyrics",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "pnpm build && wrangler dev --ip 127.0.0.1 --port 8787 --local-upstream 127.0.0.1:8787 --upstream-protocol http",
-    "typecheck": "wrangler types --include-runtime=true >/dev/null && tsc -p tsconfig.json && tsc -p src/client/tsconfig.json",
+    "typecheck": "wrangler types --include-runtime=true --strict-vars=false >/dev/null && tsc -p tsconfig.json && tsc -p src/client/tsconfig.json",
     "test": "pnpm build && vitest run",
-    "deploy": "pnpm build && wrangler deploy --config wrangler.production.jsonc"
+    "deploy": "pnpm build && wrangler deploy"
   },
   "devDependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",

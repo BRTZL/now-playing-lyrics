@@ -1,19 +1,16 @@
-import lockIcon from "./icons/lock.svg";
 import louderIcon from "./icons/louder.svg";
 import nextIcon from "./icons/next.svg";
 import pauseIcon from "./icons/pause.svg";
 import playIcon from "./icons/play.svg";
 import previousIcon from "./icons/previous.svg";
 import quieterIcon from "./icons/quieter.svg";
-import { renderSVG } from "uqr";
-import type { Command, CommandResult, Pairing, Remote } from "../shared/types.ts";
+import type { Command, CommandResult, Remote } from "../shared/types.ts";
 
 const VOLUME_STEP = 10;
 /** Quick taps on volume are sent as one change. */
 const VOLUME_SEND_MS = 300;
 /** How long a tap outranks what Spotify reports, because its answer lags behind. */
 const HOLD_MS = 2500;
-const CLAIM_MS = 2000;
 
 interface Host {
   refresh(): void;
@@ -22,10 +19,9 @@ interface Host {
 }
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const controls = el("controls"), unlock = el("unlock"), volumeRow = el("volume"), level = el("level");
+const controls = el("controls"), volumeRow = el("volume"), level = el("level");
 const previous = el<HTMLButtonElement>("previous"), toggle = el<HTMLButtonElement>("toggle"), next = el<HTMLButtonElement>("next");
 const quieter = el<HTMLButtonElement>("quieter"), louder = el<HTMLButtonElement>("louder");
-const pairing = el("pairing"), qr = el("qr"), check = el("check");
 
 let host: Host;
 let isPlaying = false;
@@ -33,18 +29,14 @@ let volume = 0;
 let playingHeldUntil = 0;
 let volumeHeldUntil = 0;
 let volumeTimer = 0;
-let claimTimer = 0;
 
 export function holdsPlaying(): boolean | null {
   return Date.now() < playingHeldUntil ? isPlaying : null;
 }
 
-export function showControls(playing: boolean, remote: Remote | null, unlocked: boolean): void {
-  // Without device details the login predates the controls; unlocking renews it.
-  const usable = unlocked && remote !== null;
-  controls.hidden = !usable;
-  unlock.hidden = usable || !pairing.hidden;
-  if (!usable) return;
+export function showControls(playing: boolean, remote: Remote | null): void {
+  controls.hidden = remote === null;
+  if (remote === null) return;
   setToggle(playing);
   if (remote.restricted) host.say("This player cannot be controlled from here");
   toggle.disabled = remote.restricted;
@@ -55,9 +47,8 @@ export function showControls(playing: boolean, remote: Remote | null, unlocked: 
 }
 
 export function hideControls(): void {
-  controls.hidden = unlock.hidden = true;
+  controls.hidden = true;
   playingHeldUntil = 0;
-  stopPairing();
 }
 
 function setToggle(playing: boolean): void {
@@ -76,7 +67,7 @@ function setVolume(value: number): void {
 }
 
 const FAILURES: Record<Exclude<CommandResult, "ok">, string> = {
-  locked: "Controls are locked",
+  "signed-out": "Signed out",
   refused: "Spotify refused that",
   "no-device": "No active device",
   failed: "That did not work",
@@ -130,44 +121,6 @@ function changeVolume(step: number): void {
   volumeTimer = window.setTimeout(() => void send({ action: "volume", volume }), VOLUME_SEND_MS);
 }
 
-async function startPairing(): Promise<void> {
-  unlock.hidden = true;
-  try {
-    const res = await fetch("/api/pair", { method: "POST" });
-    if (!res.ok) throw new Error(String(res.status));
-    const { url, check: code } = (await res.json()) as Pairing;
-    qr.innerHTML = renderSVG(url, { border: 4 });
-    check.textContent = code;
-    pairing.hidden = false;
-    claimTimer = window.setTimeout(() => void claim(), CLAIM_MS);
-  } catch {
-    unlock.hidden = false;
-    host.say("That did not work");
-  }
-}
-
-async function claim(): Promise<void> {
-  let state = "waiting";
-  try {
-    const res = await fetch("/api/pair/claim", { method: "POST" });
-    if (res.ok) state = ((await res.json()) as { state: string }).state;
-  } catch {
-    // A dropped connection just means asking again.
-  }
-  if (pairing.hidden) return;
-  if (state === "waiting") {
-    claimTimer = window.setTimeout(() => void claim(), CLAIM_MS);
-    return;
-  }
-  stopPairing();
-  host.refresh();
-}
-
-function stopPairing(): void {
-  clearTimeout(claimTimer);
-  pairing.hidden = true;
-}
-
 export function setupControls(h: Host): void {
   host = h;
   previous.innerHTML = previousIcon;
@@ -175,15 +128,9 @@ export function setupControls(h: Host): void {
   quieter.innerHTML = quieterIcon;
   louder.innerHTML = louderIcon;
   level.innerHTML = "<i></i>".repeat(100 / VOLUME_STEP);
-  unlock.innerHTML = `${lockIcon}<span>Unlock controls</span>`;
   previous.onclick = () => void skip(previous, "previous");
   next.onclick = () => void skip(next, "next");
   toggle.onclick = togglePlaying;
   quieter.onclick = () => changeVolume(-VOLUME_STEP);
   louder.onclick = () => changeVolume(VOLUME_STEP);
-  unlock.onclick = () => void startPairing();
-  el("pairing-cancel").onclick = () => {
-    stopPairing();
-    unlock.hidden = false;
-  };
 }

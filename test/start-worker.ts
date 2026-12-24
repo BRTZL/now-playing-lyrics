@@ -6,10 +6,10 @@ import { join } from "node:path";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Runs the real Worker locally against the fake Spotify, with throwaway storage. */
-export async function startWorker(port: number, fakePort: number): Promise<() => Promise<void>> {
+export async function startWorker(port: number, fakePort: number, words: "on" | "off" = "off"): Promise<() => Promise<void>> {
   const base = `http://127.0.0.1:${port}`;
   const dir = await mkdtemp(join(tmpdir(), "lyrics-"));
-  const vars = { PUBLIC_URL: base, SPOTIFY_CLIENT_ID: "id", SPOTIFY_CLIENT_SECRET: "secret", SPOTIFY_FAKE_URL: `http://127.0.0.1:${fakePort}` };
+  const vars = { PUBLIC_URL: base, SPOTIFY_CLIENT_ID: "id", SPOTIFY_CLIENT_SECRET: "secret", SPOTIFY_FAKE_URL: `http://127.0.0.1:${fakePort}`, WORD_TIMING: words };
   const worker = spawn("node_modules/.bin/wrangler", ["dev", "--ip", "127.0.0.1", "--port", String(port), "--local-upstream", `127.0.0.1:${port}`, "--upstream-protocol", "http",
     "--inspector-port", String(port + 1000),
     "--persist-to", dir, ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], { stdio: "ignore", detached: true });

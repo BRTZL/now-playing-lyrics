@@ -93,9 +93,9 @@ async function query<T>(path: string, params: Record<string, string>): Promise<T
   return res.json<T>();
 }
 
-/** Adds word timing when a second source has it for this exact song. */
-export async function findLyrics(track: Track): Promise<Lyrics> {
-  const [known, words] = await Promise.all([findLines(track).catch((error: unknown) => ({ error })), findWords(track)]);
+/** Adds word timing when wanted and a second source has it for this exact song. */
+export async function findLyrics(track: Track, wantWords: boolean): Promise<Lyrics> {
+  const [known, words] = await Promise.all([findLines(track).catch((error: unknown) => ({ error })), wantWords ? findWords(track) : null]);
   if ("error" in known) {
     if (words && agrees(words, track, { kind: "none" })) return { kind: "synced", lines: words.lines };
     throw known.error;

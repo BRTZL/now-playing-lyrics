@@ -16,40 +16,46 @@ afterAll(async () => {
   close();
 });
 
-const now = (q = "") => fetch(`${base}/api/now${q}`).then((r) => r.json() as Promise<any>);
+let session = "";
+const now = (q = "", cookie = session) => fetch(`${base}/api/now${q}`, { headers: { Cookie: cookie } }).then((r) => r.json() as Promise<any>);
+const lyrics = (id: string, cookie = session) => fetch(`${base}/api/lyrics?id=${id}`, { headers: { Cookie: cookie } });
 async function connect(code = "good") {
   const login = await fetch(`${base}/login`, { redirect: "manual" });
   const authorize = new URL(login.headers.get("Location")!);
   const res = await fetch(`${base}/callback?code=${code}&state=${authorize.searchParams.get("state")}`, {
     redirect: "manual", headers: { Cookie: login.headers.get("Set-Cookie")!.split(";")[0]! },
   });
-  return { authorize, location: res.headers.get("Location") };
+  const cookie = res.headers.getSetCookie().find((c) => c.startsWith("device="))?.split(";")[0] ?? "";
+  return { authorize, location: res.headers.get("Location"), cookie };
 }
 
-it("starts disconnected and rejects forged or non-allowlisted logins", async () => {
-  expect(await now()).toMatchObject({ status: "disconnected", reason: "new" });
+it("starts signed out and rejects forged, failed or not-added logins", async () => {
+  expect(await now()).toEqual({ status: "disconnected", reason: "new" });
   const forged = await fetch(`${base}/callback?code=good&state=x`, { redirect: "manual" });
   expect(forged.headers.get("Location")).toBe(`${base}/?connect=failed`);
+  expect(await connect("bad")).toMatchObject({ location: `${base}/?connect=failed`, cookie: "" });
   state.allowed = false;
-  expect((await connect()).location).toBe(`${base}/?connect=not-allowed`);
+  expect(await connect()).toMatchObject({ location: `${base}/?connect=not-allowed`, cookie: "" });
   state.allowed = true;
-  expect((await now()).status).toBe("disconnected");
 });
 
-it("connects the owner and refuses anyone else afterwards", async () => {
-  const { authorize, location } = await connect();
+it("signs in and keeps the session in the browser", async () => {
+  const { authorize, location, cookie } = await connect();
   expect(authorize.searchParams.get("redirect_uri")).toBe(`${base}/callback`);
   expect(location).toBe(`${base}/`);
-  const before = state.generation;
-  state.user = "stranger";
-  expect((await connect()).location).toBe(`${base}/?connect=wrong-account`);
-  state.user = "owner";
-  state.generation = before;
-  state.validAccess = `access-${before}`;
-  expect(await now()).toMatchObject({ status: "idle" });
+  session = cookie;
+  expect(await now()).toEqual({ status: "idle" });
+  expect(await now("", "")).toMatchObject({ status: "disconnected" });
 });
 
-it("shares one Spotify call between viewers and moves the position forward", async () => {
+it("belongs to the first account, so no other can sign in", async () => {
+  state.user = "stranger";
+  expect(await connect()).toMatchObject({ location: `${base}/?connect=wrong-account`, cookie: "" });
+  state.user = "first";
+  expect(await now()).toEqual({ status: "idle" });
+});
+
+it("shares one Spotify call between tabs and moves the position forward", async () => {
   await sleep(8100);
   state.current = playing();
   const polls = state.polls;
@@ -63,10 +69,12 @@ it("shares one Spotify call between viewers and moves the position forward", asy
 }, 15_000);
 
 it("finds real synced lyrics, only for the current song", async () => {
-  expect((await fetch(`${base}/api/lyrics?id=other`)).status).toBe(409);
-  const lyrics: any = await fetch(`${base}/api/lyrics?id=kuzu`).then((r) => r.json());
-  expect(lyrics.kind).toBe("synced");
-  expect(lyrics.lines.length).toBeGreaterThan(20);
+  expect((await lyrics("other")).status).toBe(409);
+  expect((await lyrics("kuzu", "")).status).toBe(409);
+  const found: any = await (await lyrics("kuzu")).json();
+  expect(found.kind).toBe("synced");
+  expect(found.lines.some((l: any) => l.words)).toBe(false);
+  expect(found.lines.length).toBeGreaterThan(20);
 }, 25_000);
 
 it("refreshes once after a 401 and survives token rotation", async () => {
@@ -103,6 +111,7 @@ it("asks for a new login when Spotify ends the old one, then recovers", async ()
   state.revoked = true;
   expect(await now()).toMatchObject({ status: "disconnected", reason: "expired" });
   state.revoked = false;
+  // Signing in elsewhere brings this browser back too.
   await connect();
   expect((await now()).status).toBe("track");
 }, 15_000);

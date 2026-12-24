@@ -31,29 +31,31 @@ async function login(pair = "") {
   return fetch(`${base}/callback?code=good&state=${oauth}`, { redirect: "manual", headers: { Cookie: cookieOf(res, "spotify_state") } });
 }
 
-it("keeps old logins working without controls, then gains them on a new login", async () => {
-  state.scope = "user-read-currently-playing";
-  await login();
-  await now();
-  expect(state.paths.at(-1)).toBe("/v1/me/player/currently-playing");
-  state.scope = "user-read-currently-playing user-read-playback-state user-modify-playback-state";
+const signIn = async () => {
   const res = await login();
-  phone = cookieOf(res, "device");
   expect(res.headers.getSetCookie().find((c) => c.startsWith("device="))).toMatch(/HttpOnly; SameSite=Strict/);
-  expect(await now(phone)).toMatchObject({ unlocked: true, remote: { restricted: false, volume: 50 } });
-  expect(state.paths.at(-1)).toBe("/v1/me/player");
-});
+  return cookieOf(res, "device");
+};
 
-it("lets strangers watch but not control", async () => {
-  expect(await now()).toMatchObject({ status: "track", unlocked: false });
-  for (const cookie of ["", "device=", "device=guess"]) {
-    expect(await control(cookie, { action: "next" })).toEqual({ result: "locked" });
+it("shows nothing and obeys nobody without an approved screen", async () => {
+  phone = await signIn();
+  expect(await now(phone)).toMatchObject({ track: { title: "Kuzu Kuzu" }, remote: { restricted: false, volume: 50 } });
+  expect((await fetch(`${base}/api/lyrics?id=kuzu`, { headers: { Cookie: phone } })).status).toBe(200);
+  for (const cookie of ["", "device=", "device=guess", `device=${"a".repeat(32)}`]) {
+    expect(await now(cookie)).toEqual({ status: "disconnected", reason: "new" });
+    expect(await control(cookie, { action: "next" })).toEqual({ result: "signed-out" });
+    // Even lyrics that are already stored, because they give the song away.
+    expect((await fetch(`${base}/api/lyrics?id=kuzu`, { headers: { Cookie: cookie } })).status).toBe(409);
+    await post("/api/disconnect", cookie);
   }
-  expect((await post("/api/control", phone, { action: "next" }, "https://evil.example.com")).status).toBe(403);
+  for (const path of ["/api/control", "/api/sign-out", "/api/disconnect", "/api/pair", "/api/pair/approve"]) {
+    expect((await post(path, phone, { action: "next" }, "https://evil.example.com")).status).toBe(403);
+  }
   expect((await fetch(`${base}/api/control`, { headers: { Cookie: phone } })).status).toBe(404);
   expect((await post("/api/control", phone, { action: "volume", volume: 500 })).status).toBe(400);
+  expect((await now(phone)).status).toBe("track");
   expect(state.commands).toEqual([]);
-});
+}, 25_000);
 
 it("runs each command and shows its effect at once", async () => {
   state.onCommand = (command, query) => {
@@ -85,38 +87,68 @@ it("repeats a command only when Spotify rejected the token", async () => {
   state.failCommand = null;
 });
 
-it("unlocks a second screen only after the owner approves it", async () => {
+async function startScreen() {
   const started = await post("/api/pair");
   const { url, check } = (await started.json()) as { url: string; check: string };
-  const car = cookieOf(started, "pairing");
-  const id = new URL(url).searchParams.get("c")!;
-  const claim = async (cookie: string) => {
+  const secret = cookieOf(started, "pairing");
+  const claim = async (cookie = secret) => {
     const res = await post("/api/pair/claim", cookie);
     return { state: ((await res.json()) as any).state, device: cookieOf(res, "device") };
   };
-  expect(check).toMatch(/^\d{4}$/);
-  expect(await claim(car)).toEqual({ state: "waiting", device: "" });
-  expect(await (await post(`/api/pair/approve?c=${id}`)).json()).toEqual({ result: "locked" });
-  expect((await claim(car)).state).toBe("waiting");
+  const id = new URL(url).searchParams.get("c")!;
+  const approve = (cookie = "") => post(`/api/pair/approve?c=${id}`, cookie).then((r) => r.json() as Promise<any>);
+  return { id, url, check, claim, approve };
+}
 
-  // A phone that is not known yet signs in and lands back on the approval page.
-  expect((await login(id)).headers.get("Location")).toBe(url);
-  expect(await (await fetch(`${base}/api/pair?c=${id}`, { headers: { Cookie: phone } })).json()).toEqual({ check, unlocked: true });
-  expect(await (await post(`/api/pair/approve?c=${id}`, phone)).json()).toEqual({ result: "ok" });
+it("signs in a second screen only after the owner approves it", async () => {
+  const car = await startScreen();
+  expect(car.check).toMatch(/^\d{4}$/);
+  expect(await car.claim()).toEqual({ state: "waiting", device: "" });
+  expect(await car.approve()).toEqual({ result: "signed-out" });
+  expect((await car.claim()).state).toBe("waiting");
 
-  expect((await claim(`pairing=${id}`)).state).toBe("expired");
-  const claimed = await claim(car);
+  // A phone that is not signed in yet does so and lands back on the approval page.
+  expect((await login(car.id)).headers.get("Location")).toBe(car.url);
+  expect(await (await fetch(`${base}/api/pair?c=${car.id}`, { headers: { Cookie: phone } })).json()).toEqual({ check: car.check, signedIn: true });
+  expect(await car.approve(phone)).toEqual({ result: "ok" });
+
+  expect((await car.claim(`pairing=${car.id}`)).state).toBe("expired");
+  const claimed = await car.claim();
   expect(claimed.state).toBe("ok");
-  expect((await claim(car)).state).toBe("expired");
+  expect((await car.claim()).state).toBe("expired");
   await sleep(700);
+  state.commands = [];
   expect(await control(claimed.device, { action: "play" })).toEqual({ result: "ok" });
-  expect(await (await post("/api/pair/approve?c=nope", phone)).json()).toEqual({ result: "expired" });
+  expect(state.commands).toEqual(["PUT play"]);
+
+  // Signing out one screen leaves the others alone.
+  await post("/api/sign-out", claimed.device);
+  expect((await now(claimed.device)).status).toBe("disconnected");
+  expect((await now(phone)).status).toBe("track");
 });
 
-it("does not let a wrong Spotify account unlock anything", async () => {
-  state.user = "stranger";
-  const res = await login();
-  expect(res.headers.get("Location")).toBe(`${base}/?connect=wrong-account`);
-  expect(cookieOf(res, "device")).toBe("");
-  state.user = "owner";
-});
+it("disconnecting signs out every screen and forgets the login", async () => {
+  const second = await signIn();
+  const late = await startScreen();
+  expect(await late.approve(phone)).toEqual({ result: "ok" });
+
+  // A token refresh that is still running must not bring the login back.
+  state.expireAccess();
+  state.slowRefreshMs = 1200;
+  await sleep(3100);
+  const pending = now(phone);
+  await sleep(300);
+  const res = await post("/api/disconnect", phone);
+  expect(res.headers.get("Set-Cookie")).toMatch(/^device=;.*Max-Age=0/);
+  await pending;
+  state.slowRefreshMs = 150;
+
+  for (const cookie of [phone, second]) expect(await now(cookie)).toEqual({ status: "disconnected", reason: "new" });
+  expect(await late.claim()).toEqual({ state: "expired", device: "" });
+
+  // The page is as new, so any account the app allows may take it.
+  state.user = "second";
+  state.others.second = playing({ device }, { id: "theirs", name: "Their Song" });
+  expect(await now(await signIn())).toMatchObject({ track: { title: "Their Song" } });
+  expect(await now(phone)).toEqual({ status: "disconnected", reason: "new" });
+}, 15_000);

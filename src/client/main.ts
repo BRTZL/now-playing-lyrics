@@ -3,6 +3,7 @@ import { hideControls, holdsPlaying, setupControls, showControls } from "./contr
 import { Clock, activeLine, cueTimes, formatTime } from "./clock.ts";
 import { WordFill, wordNodes } from "./words.ts";
 import { applyTint } from "./tint.ts";
+import { openAccount, closeAccount, setupSession, startPairing, stopPairing } from "./session.ts";
 
 const PLAYING_MS = 4000;
 const IDLE_MS = 10_000;
@@ -15,7 +16,12 @@ const song = el("song"), art = el<HTMLImageElement>("art"), title = el("title"),
 const progress = el("progress"), elapsed = el("elapsed"), duration = el("duration"), status = el("status"), link = el<HTMLAnchorElement>("link");
 const linesEl = el("lines"), plainEl = el("plain"), stage = el("stage");
 const notice = el("notice"), noticeTitle = el("notice-title"), noticeBody = el("notice-body");
-const noticeAction = el<HTMLAnchorElement>("notice-action");
+const noticeAction = el<HTMLAnchorElement>("notice-action"), noticeOther = el<HTMLAnchorElement>("notice-other");
+const PHONE = "(orientation: portrait) and (max-width: 600px)";
+
+interface Action { label: string; href?: string; run?: () => void }
+/** Offered wherever no song is showing, so signing out never depends on playing something. */
+const ACCOUNT: Action = { label: "Account", run: openAccount };
 
 const clock = new Clock();
 let track: Track | null = null;
@@ -31,22 +37,26 @@ let polling = false;
 /** Set when a refresh is asked for while one is running, so its older answer is not the last word. */
 let again = false;
 
-function setNotice(heading: string, body: string, action?: { label: string; href?: string; run?: () => void }): void {
+function setNotice(heading: string, body: string, action?: Action, other?: Action): void {
   linesEl.hidden = plainEl.hidden = true;
   notice.hidden = false;
   noticeTitle.textContent = heading;
   noticeBody.textContent = body;
-  noticeAction.hidden = !action;
-  if (action) {
-    noticeAction.textContent = action.label;
-    noticeAction.href = action.href ?? "#";
-    noticeAction.onclick = action.run
-      ? (e) => {
-          e.preventDefault();
-          action.run!();
-        }
-      : null;
-  }
+  setAction(noticeAction, action);
+  setAction(noticeOther, other);
+}
+
+function setAction(button: HTMLAnchorElement, action?: Action): void {
+  button.hidden = !action;
+  if (!action) return;
+  button.textContent = action.label;
+  button.href = action.href ?? "#";
+  button.onclick = action.run
+    ? (e) => {
+        e.preventDefault();
+        action.run!();
+      }
+    : null;
 }
 
 function clearSong(): void {
@@ -71,36 +81,41 @@ const CONNECT_ERRORS: Record<Exclude<ConnectResult, "ok">, string> = {
 
 function showDisconnected(reason: "new" | "expired"): void {
   const error = new URLSearchParams(location.search).get("connect") as keyof typeof CONNECT_ERRORS | null;
-  const help = `You can also open ${location.host} on your phone and connect there. This screen updates by itself.`;
+  const phone = window.matchMedia(PHONE).matches;
+  const here = { label: phone ? "Sign in with Spotify" : "Sign in here", href: "/login" };
   setNotice(
-    reason === "expired" ? "Reconnect Spotify" : "Connect Spotify",
-    (error && CONNECT_ERRORS[error]) || (reason === "expired" ? `Spotify ends every login after 6 months. ${help}` : help),
-    { label: reason === "expired" ? "Reconnect" : "Connect", href: "/login" },
+    reason === "expired" ? "Sign in again" : "Sign in with Spotify",
+    (error && CONNECT_ERRORS[error]) ||
+      (reason === "expired" ? "Spotify has ended this login. It does that every 6 months." : "See the lyrics of whatever you are playing. This screen stays signed in."),
+    phone ? here : { label: "Use my phone", run: () => void startPairing().catch(() => (noticeBody.textContent = "That did not work. Try again.")) },
+    phone ? undefined : here,
   );
 }
 
-function apply(now: Now & { unlocked: boolean }): number {
+function apply(now: Now): number {
+  if (now.status !== "disconnected" && now.status !== "unavailable") stopPairing();
   if (now.status === "unavailable") {
     status.textContent = "Reconnecting";
-    if (!track) setNotice("Spotify is not answering", "Trying again on its own.");
+    if (!track) setNotice("Spotify is not answering", "Trying again on its own.", ACCOUNT);
     return Math.max(PLAYING_MS, now.retryInMs);
   }
   status.textContent = "";
   switch (now.status) {
     case "track":
-      showTrack(now, now.unlocked);
+      showTrack(now);
       return now.playing ? Math.min(PLAYING_MS, Math.max(1000, now.track.durationMs - now.progressMs + 400)) : PLAYING_MS;
     case "other":
       clearSong();
-      if (now.kind === "episode") setNotice("Podcast playing", "Lyrics come back with the next song.");
-      else if (now.kind === "ad") setNotice("Ad break", "Lyrics come back with the next song.");
-      else setNotice("One moment", "Spotify has not said what is playing yet.");
+      if (now.kind === "episode") setNotice("Podcast playing", "Lyrics come back with the next song.", ACCOUNT);
+      else if (now.kind === "ad") setNotice("Ad break", "Lyrics come back with the next song.", ACCOUNT);
+      else setNotice("One moment", "Spotify has not said what is playing yet.", ACCOUNT);
       return PLAYING_MS;
     case "idle":
       clearSong();
-      setNotice("Nothing playing", "Start a song on Spotify and its lyrics show up here.");
+      setNotice("Nothing playing", "Start a song on Spotify and its lyrics show up here.", ACCOUNT);
       return IDLE_MS;
     case "disconnected":
+      closeAccount();
       clearSong();
       showDisconnected(now.reason);
       return IDLE_MS;
@@ -109,19 +124,19 @@ function apply(now: Now & { unlocked: boolean }): number {
       setNotice("Spotify limit reached", "Spotify has stopped answering for now. Try again in a few minutes.", {
         label: "Try again",
         run: () => void poll(true),
-      });
+      }, ACCOUNT);
       return 60_000;
   }
 }
 
-function showTrack(now: Extract<Now, { status: "track" }>, unlocked: boolean): void {
+function showTrack(now: Extract<Now, { status: "track" }>): void {
   const t = Date.now();
   // Spotify can still report the old state for a moment after a tap.
   now.playing = holdsPlaying() ?? now.playing;
   playing = now.playing;
   document.body.toggleAttribute("data-paused", !playing);
   if (!playing) status.textContent = "Paused";
-  showControls(now.playing, now.remote, unlocked);
+  showControls(now.playing, now.remote);
   if (track?.id === now.track.id) {
     clock.correct(now.progressMs, now.playing, t);
     return;
@@ -245,7 +260,7 @@ async function poll(retryQuota = false): Promise<void> {
     const sent = Date.now();
     const res = await fetch(retryQuota ? "/api/now?retry=1" : "/api/now", { signal: abort.signal });
     if (!res.ok) throw new Error(String(res.status));
-    const now = (await res.json()) as Now & { unlocked: boolean };
+    const now = (await res.json()) as Now;
     // The position was true about half a round trip ago.
     if (now.status === "track" && now.playing) now.progressMs += Math.min(2000, (Date.now() - sent) / 2);
     failures = 0;
@@ -273,6 +288,7 @@ window.addEventListener("online", () => void poll());
 window.addEventListener("resize", place);
 art.addEventListener("load", () => applyTint(art));
 if (document.fonts) void document.fonts.ready.then(place);
+setupSession(() => void poll());
 setupControls({
   refresh: () => void poll(),
   setPlaying(next) {

@@ -10,20 +10,20 @@ function show(heading: string, text: string, check = "", label = ""): void {
   action.textContent = label;
 }
 
-const expired = () => show("Code expired", "Tap Unlock controls on the other screen again and scan the new code.");
+const expired = () => show("Code expired", "Start again on the other screen and scan the new code.");
 const offline = () => show("No connection", "Reload this page to try again.");
 
 async function load(): Promise<void> {
   const res = await fetch(`/api/pair?c=${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error(String(res.status));
-  const { check, unlocked } = (await res.json()) as { check: string | null; unlocked: boolean };
+  const { check, signedIn } = (await res.json()) as { check: string | null; signedIn: boolean };
   if (!check) return expired();
-  if (!unlocked) {
-    show("Is this you?", "Sign in with Spotify once so this phone can approve other screens.", "", "Continue with Spotify");
+  if (!signedIn) {
+    show("Sign in first", "Then you can approve the other screen from this phone.", "", "Continue with Spotify");
     action.href = `/login?pair=${encodeURIComponent(id)}`;
     return;
   }
-  show("Unlock that screen?", "It will be able to control your music. Approve only if it shows this number:", check, "Approve");
+  show("Sign in that screen?", "It will show what you play and can control your music. Approve only if a screen in front of you shows this number:", check, "Approve");
   action.onclick = (e) => {
     e.preventDefault();
     action.hidden = true;
@@ -35,7 +35,7 @@ async function approve(): Promise<void> {
   const res = await fetch(`/api/pair/approve?c=${encodeURIComponent(id)}`, { method: "POST" });
   if (!res.ok) throw new Error(String(res.status));
   const { result } = (await res.json()) as { result: string };
-  if (result === "ok") show("Unlocked", "The controls appear on the other screen in a moment. You can close this page.");
+  if (result === "ok") show("Signed in", "Your music appears on the other screen in a moment. You can close this page.");
   else expired();
 }
 

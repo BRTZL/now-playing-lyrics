@@ -3,9 +3,9 @@
   "name": "lyrics",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-01",
-  "workers_dev": false,
+  // Serves the page at https://lyrics.<your-subdomain>.workers.dev. The README shows how to use your own domain.
+  "workers_dev": true,
   "preview_urls": false,
-  "routes": [{ "pattern": "lyrics.example.com", "custom_domain": true }],
   "assets": { "directory": "./public" },
   "durable_objects": {
     "bindings": [{ "name": "PLAYER", "class_name": "Player" }],
@@ -13,6 +13,7 @@
     "code_update_strategy": { "mode": "immediate" }
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Player"] }],
-  "vars": { "PUBLIC_URL": "https://lyrics.example.com" },
+  // "on" fills lyrics word by word using an unofficial source. Read the README first.
+  "vars": { "WORD_TIMING": "off" },
   "observability": { "enabled": true }
 }

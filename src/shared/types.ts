@@ -18,7 +18,7 @@ export interface Remote {
 }
 
 export type Command = { action: "play" | "pause" | "next" | "previous" } | { action: "volume"; volume: number };
-export type CommandResult = "ok" | "locked" | "refused" | "no-device" | "failed";
+export type CommandResult = "ok" | "signed-out" | "refused" | "no-device" | "failed";
 
 export interface Pairing {
   url: string;

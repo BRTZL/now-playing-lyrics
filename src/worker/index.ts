@@ -1,5 +1,7 @@
-import type { ConnectResult, Pairing } from "../shared/types.ts";
+import type { ConnectResult, Now, Pairing } from "../shared/types.ts";
 import { parseCommand } from "./command.ts";
+import { SCOPES } from "./oauth.ts";
+import type { Player } from "./player.ts";
 
 export { Player } from "./player.ts";
 
@@ -8,36 +10,40 @@ const DEVICE_COOKIE = "device";
 const PAIRING_COOKIE = "pairing";
 /** The longest lifetime browsers accept. */
 const DEVICE_MAX_AGE = 400 * 86_400;
-const SCOPES = "user-read-currently-playing user-read-playback-state user-modify-playback-state";
 const TOKEN = /^[\w-]{32}$/;
+const SIGNED_OUT: Now = { status: "disconnected", reason: "new" };
 
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
+    const site = env.PUBLIC_URL || url.origin;
     const player = env.PLAYER.get(env.PLAYER.idFromName("owner"));
     const device = cookie(request, DEVICE_COOKIE);
 
     if (request.method === "POST") {
       // Cookies alone would also be sent by pages on sibling subdomains.
-      if (request.headers.get("Origin") !== env.PUBLIC_URL) return json({ error: "forbidden" }, 403);
+      if (request.headers.get("Origin") !== site) return json({ error: "forbidden" }, 403);
       switch (url.pathname) {
         case "/api/control": {
           const command = parseCommand(await request.json().catch(() => null));
           if (!command) return json({ error: "bad command" }, 400);
           return json({ result: await player.control(device, command) });
         }
+        case "/api/sign-out":
+        case "/api/disconnect": {
+          await (url.pathname === "/api/disconnect" ? player.disconnect(device) : player.signOut(device));
+          return json({ result: "ok" }, 200, setCookie(site, DEVICE_COOKIE, "", 0, "/", "Strict"));
+        }
         case "/api/pair": {
           const { id, secret, code } = await player.startPairing();
-          const body: Pairing = { url: `${env.PUBLIC_URL}/pair?c=${id}`, check: code };
-          return json(body, 200, setCookie(env, PAIRING_COOKIE, secret, 300, "/api/pair", "Strict"));
+          const body: Pairing = { url: `${site}/pair?c=${id}`, check: code };
+          return json(body, 200, setCookie(site, PAIRING_COOKIE, secret, 300, "/api/pair", "Strict"));
         }
         case "/api/pair/approve":
           return json({ result: await player.approvePairing(device, url.searchParams.get("c") ?? "") });
         case "/api/pair/claim": {
           const claim = await player.claimPairing(cookie(request, PAIRING_COOKIE) ?? "");
-          return claim.state === "ok"
-            ? json({ state: "ok" }, 200, deviceCookie(env, claim.device))
-            : json({ state: claim.state });
+          return claim.state === "ok" ? json({ state: "ok" }, 200, deviceCookie(site, claim.device)) : json({ state: claim.state });
         }
         default:
           return new Response("Not found", { status: 404 });
@@ -47,58 +53,64 @@ export default {
 
     switch (url.pathname) {
       case "/api/now": {
-        const [now, unlocked] = await Promise.all([player.now(url.searchParams.has("retry")), device ? player.unlocked(device) : false]);
-        return json({ ...now, unlocked });
+        if (!device) return json(SIGNED_OUT);
+        const now = await player.now(device, url.searchParams.has("retry"));
+        return now === "signed-out" ? json(SIGNED_OUT, 200, setCookie(site, DEVICE_COOKIE, "", 0, "/", "Strict")) : json(now);
       }
       case "/api/lyrics": {
-        const lyrics = await player.lyrics(url.searchParams.get("id") ?? "");
+        const lyrics = await player.lyrics(device, url.searchParams.get("id") ?? "");
         if (lyrics === "not-current") return json({ error: lyrics }, 409);
-        if (lyrics === "unavailable") return json({ error: lyrics }, 503);
-        return json(lyrics);
+        return lyrics === "unavailable" ? json({ error: lyrics }, 503) : json(lyrics);
       }
-      case "/api/pair":
-        return json({ check: await player.pairingCode(url.searchParams.get("c") ?? ""), unlocked: await player.unlocked(device) });
+      case "/api/pair": {
+        const [check, signedIn] = await Promise.all([
+          player.pairingCode(url.searchParams.get("c") ?? ""),
+          player.connected(device),
+        ]);
+        return json({ check, signedIn });
+      }
       case "/login":
-        return login(env, url.searchParams.get("pair") ?? "");
-      case "/callback": {
-        const [expected, pairing] = (cookie(request, STATE_COOKIE) ?? "").split(".");
-        const code = url.searchParams.get("code");
-        if (!expected || url.searchParams.get("state") !== expected) return finish(env, "failed");
-        if (!code) return finish(env, "denied");
-        const { result, device: added } = await player.linkAccount(code, `${env.PUBLIC_URL}/callback`);
-        return finish(env, result, added, pairing);
-      }
+        return login(env, site, url.searchParams.get("pair") ?? "");
+      case "/callback":
+        return callback(request, player, site, url);
       default:
         return new Response("Not found", { status: 404 });
     }
   },
 } satisfies ExportedHandler<Env>;
 
-function json(body: unknown, status = 200, setCookie?: string): Response {
+function json(body: unknown, status = 200, cookie?: string): Response {
   const headers = new Headers({ "Cache-Control": "no-store" });
-  if (setCookie) headers.set("Set-Cookie", setCookie);
+  if (cookie) headers.set("Set-Cookie", cookie);
   return Response.json(body, { status, headers });
 }
 
-function login(env: Env, pairing: string): Response {
-  if (!env.SPOTIFY_CLIENT_ID || !env.SPOTIFY_CLIENT_SECRET) return finish(env, "unconfigured");
+function login(env: Env, site: string, pairing: string): Response {
+  if (!env.SPOTIFY_CLIENT_ID || !env.SPOTIFY_CLIENT_SECRET) return failed(site, "unconfigured");
   const state = crypto.randomUUID();
   const params = new URLSearchParams({
     client_id: env.SPOTIFY_CLIENT_ID,
     response_type: "code",
-    redirect_uri: `${env.PUBLIC_URL}/callback`,
+    redirect_uri: `${site}/callback`,
     scope: SCOPES,
     state,
   });
   const value = TOKEN.test(pairing) ? `${state}.${pairing}` : state;
-  return redirect(`https://accounts.spotify.com/authorize?${params}`, [stateCookie(env, value, 600)]);
+  return redirect(`https://accounts.spotify.com/authorize?${params}`, [stateCookie(site, value, 600)]);
 }
 
-function finish(env: Env, result: ConnectResult, device?: string, pairing?: string): Response {
-  const cookies = [stateCookie(env, "", 0)];
-  if (result !== "ok") return redirect(`${env.PUBLIC_URL}/?connect=${result}`, cookies);
-  if (device) cookies.push(deviceCookie(env, device));
-  return redirect(pairing ? `${env.PUBLIC_URL}/pair?c=${pairing}` : `${env.PUBLIC_URL}/`, cookies);
+async function callback(request: Request, player: DurableObjectStub<Player>, site: string, url: URL): Promise<Response> {
+  const [expected, pairing] = (cookie(request, STATE_COOKIE) ?? "").split(".");
+  const code = url.searchParams.get("code");
+  if (!expected || url.searchParams.get("state") !== expected) return failed(site, "failed");
+  if (!code) return failed(site, "denied");
+  const { result, device } = await player.linkAccount(code, `${site}/callback`);
+  if (result !== "ok" || !device) return failed(site, result);
+  return redirect(pairing ? `${site}/pair?c=${pairing}` : `${site}/`, [stateCookie(site, "", 0), deviceCookie(site, device)]);
+}
+
+function failed(site: string, result: ConnectResult): Response {
+  return redirect(`${site}/?connect=${result}`, [stateCookie(site, "", 0)]);
 }
 
 function redirect(location: string, cookies: string[]): Response {
@@ -108,16 +120,16 @@ function redirect(location: string, cookies: string[]): Response {
 }
 
 /** Lax, not Strict: the callback is a cross-site navigation from Spotify and must carry the cookie. */
-function stateCookie(env: Env, value: string, maxAge: number): string {
-  return setCookie(env, STATE_COOKIE, value, maxAge, "/callback", "Lax");
+function stateCookie(site: string, value: string, maxAge: number): string {
+  return setCookie(site, STATE_COOKIE, value, maxAge, "/callback", "Lax");
 }
 
-function deviceCookie(env: Env, token: string): string {
-  return setCookie(env, DEVICE_COOKIE, token, DEVICE_MAX_AGE, "/", "Strict");
+function deviceCookie(site: string, token: string): string {
+  return setCookie(site, DEVICE_COOKIE, token, DEVICE_MAX_AGE, "/", "Strict");
 }
 
-function setCookie(env: Env, name: string, value: string, maxAge: number, path: string, sameSite: "Lax" | "Strict"): string {
-  const secure = env.PUBLIC_URL.startsWith("https:") ? "; Secure" : "";
+function setCookie(site: string, name: string, value: string, maxAge: number, path: string, sameSite: "Lax" | "Strict"): string {
+  const secure = site.startsWith("https:") ? "; Secure" : "";
   return `${name}=${value}; Path=${path}; HttpOnly; SameSite=${sameSite}; Max-Age=${maxAge}${secure}`;
 }
 
