@@ -228,6 +228,7 @@ function render(): void {
   for (let i = 0; i < children.length; i++) {
     children[i]!.classList.toggle("past", i < index);
     children[i]!.classList.toggle("on", i === index);
+    children[i]!.classList.toggle("near", Math.abs(i - index) <= 2);
   }
   fill.start(children[index] as HTMLElement | undefined, lyrics.lines[index]?.words);
   fill.show(position);
