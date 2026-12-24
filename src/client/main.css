@@ -42,8 +42,10 @@ body[data-song] #stage { grid-area: 1 / 1; }
   min-height: 0;
 }
 
+/* On wide, low screens the cover gives way, never the title or the buttons. */
 .art {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
   margin-top: auto;
   width: 100%;
   max-height: 44vh;
@@ -54,7 +56,7 @@ body[data-song] #stage { grid-area: 1 / 1; }
 }
 .art:not([src]) { visibility: hidden; }
 
-.meta { margin-top: 3vh; min-height: 0; overflow: hidden; }
+.meta { flex: none; margin-top: 3vh; overflow: hidden; }
 
 h1 {
   font-size: clamp(20px, 2.3vw, 40px);

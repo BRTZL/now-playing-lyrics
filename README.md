@@ -2,13 +2,15 @@
 
 A web page that shows the song you are playing on Spotify with its lyrics, in time with the music. Built for a car screen: large text, dark, big buttons, no typing. You run your own copy on Cloudflare Workers, on the free plan.
 
+![The lyrics page on a car's center screen](docs/in-car.jpg)
+
 ![Lyrics filling word by word next to the cover and playback buttons](docs/demo.gif)
 
 | Car or tablet | Lyrics only | Phone |
 |---|---|---|
 | ![Lyrics beside the cover and controls](docs/car.png) | ![Lyrics across the full screen](docs/lyrics-only.png) | ![Phone layout with the song on top](docs/phone.png) |
 
-The song, words and cover in these pictures are made up for the demo.
+The song, words and cover in these pictures are made up for the demo. The car picture is [a public domain photo by Oq10pass](https://commons.wikimedia.org/wiki/File:Tesla_Model_3_Premium_2023_(3).jpg) with a screenshot of the page placed on its screen.
 
 ## Read this first
 
@@ -16,7 +18,7 @@ The song, words and cover in these pictures are made up for the demo.
 - **Each copy is for one person.** It shows the music of one Spotify account. Friends who want this can run their own copy.
 - **Use your own Spotify app.** Never share your client secret or commit it.
 
-This project is not affiliated with Spotify, LRCLIB or Better Lyrics.
+This project is not affiliated with Spotify, Tesla, LRCLIB or Better Lyrics.
 
 ## What it does
 
