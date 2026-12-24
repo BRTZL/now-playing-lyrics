@@ -1,0 +1,243 @@
+import type { ConnectResult, Lyrics, Now, Track } from "../shared/types.ts";
+import { Clock, activeLine } from "./clock.ts";
+import { applyTint } from "./tint.ts";
+
+const PLAYING_MS = 4000;
+const IDLE_MS = 10_000;
+const LYRICS_RETRY_MS = 15_000;
+/** Light each line slightly early: reading it takes a moment, and the fade does too. */
+const LEAD_MS = 250;
+
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const song = el("song"), art = el<HTMLImageElement>("art"), title = el("title"), artist = el("artist");
+const progress = el("progress"), status = el("status"), link = el<HTMLAnchorElement>("link");
+const linesEl = el("lines"), plainEl = el("plain"), stage = el("stage");
+const notice = el("notice"), noticeTitle = el("notice-title"), noticeBody = el("notice-body");
+const noticeAction = el<HTMLAnchorElement>("notice-action");
+
+const clock = new Clock();
+let track: Track | null = null;
+let playing = false;
+let lyrics: Lyrics | null = null;
+let active = -2;
+let failures = 0;
+let pollTimer = 0;
+let lyricsTimer = 0;
+let polling = false;
+
+function setNotice(heading: string, body: string, action?: { label: string; href?: string; run?: () => void }): void {
+  linesEl.hidden = plainEl.hidden = true;
+  notice.hidden = false;
+  noticeTitle.textContent = heading;
+  noticeBody.textContent = body;
+  noticeAction.hidden = !action;
+  if (action) {
+    noticeAction.textContent = action.label;
+    noticeAction.href = action.href ?? "#";
+    noticeAction.onclick = action.run
+      ? (e) => {
+          e.preventDefault();
+          action.run!();
+        }
+      : null;
+  }
+}
+
+function clearSong(): void {
+  track = null;
+  lyrics = null;
+  playing = false;
+  clearTimeout(lyricsTimer);
+  song.hidden = true;
+  document.body.removeAttribute("data-song");
+  document.body.removeAttribute("data-paused");
+  document.title = "Lyrics";
+}
+
+const CONNECT_ERRORS: Record<Exclude<ConnectResult, "ok">, string> = {
+  denied: "Spotify access was not approved. Try again and choose Agree.",
+  "wrong-account": "This page already belongs to a different Spotify account.",
+  "not-allowed": "This Spotify account is not on the app's user list. Add it in the Spotify developer dashboard, then try again.",
+  failed: "Spotify login did not finish. Try again.",
+  unconfigured: "The Spotify API key has not been added yet.",
+};
+
+function showDisconnected(reason: "new" | "expired"): void {
+  const error = new URLSearchParams(location.search).get("connect") as keyof typeof CONNECT_ERRORS | null;
+  const help = `You can also open ${location.host} on your phone and connect there. This screen updates by itself.`;
+  setNotice(
+    reason === "expired" ? "Reconnect Spotify" : "Connect Spotify",
+    (error && CONNECT_ERRORS[error]) || (reason === "expired" ? `Spotify ends every login after 6 months. ${help}` : help),
+    { label: reason === "expired" ? "Reconnect" : "Connect", href: "/login" },
+  );
+}
+
+function apply(now: Now): number {
+  if (now.status === "unavailable") {
+    status.textContent = "Reconnecting";
+    if (!track) setNotice("Spotify is not answering", "Trying again on its own.");
+    return Math.max(PLAYING_MS, now.retryInMs);
+  }
+  status.textContent = "";
+  switch (now.status) {
+    case "track":
+      showTrack(now);
+      return now.playing ? Math.min(PLAYING_MS, Math.max(1000, now.track.durationMs - now.progressMs + 400)) : PLAYING_MS;
+    case "other":
+      clearSong();
+      if (now.kind === "episode") setNotice("Podcast playing", "Lyrics come back with the next song.");
+      else if (now.kind === "ad") setNotice("Ad break", "Lyrics come back with the next song.");
+      else setNotice("One moment", "Spotify has not said what is playing yet.");
+      return PLAYING_MS;
+    case "idle":
+      clearSong();
+      setNotice("Nothing playing", "Start a song on Spotify and its lyrics show up here.");
+      return IDLE_MS;
+    case "disconnected":
+      clearSong();
+      showDisconnected(now.reason);
+      return IDLE_MS;
+    case "quota":
+      clearSong();
+      setNotice("Spotify limit reached", "Spotify has stopped answering for now. Try again in a few minutes.", {
+        label: "Try again",
+        run: () => void poll(true),
+      });
+      return 60_000;
+  }
+}
+
+function showTrack(now: Extract<Now, { status: "track" }>): void {
+  const t = Date.now();
+  playing = now.playing;
+  document.body.toggleAttribute("data-paused", !playing);
+  if (!playing) status.textContent = "Paused";
+  if (track?.id === now.track.id) {
+    clock.correct(now.progressMs, now.playing, t);
+    return;
+  }
+  track = now.track;
+  clock.set(now.progressMs, now.playing, t);
+  title.textContent = track.title;
+  artist.textContent = track.artists.join(", ");
+  document.title = `${track.title} · ${track.artists[0] ?? ""}`;
+  if (track.art) art.src = track.art;
+  else art.removeAttribute("src");
+  link.hidden = !track.url;
+  if (track.url) link.href = track.url;
+  song.hidden = false;
+  document.body.setAttribute("data-song", "");
+  lyrics = null;
+  linesEl.hidden = plainEl.hidden = notice.hidden = true;
+  void loadLyrics(track);
+}
+
+async function loadLyrics(wanted: Track): Promise<void> {
+  clearTimeout(lyricsTimer);
+  const slow = window.setTimeout(() => {
+    if (track === wanted && !lyrics) setNotice("Finding lyrics", "");
+  }, 1200);
+  try {
+    const res = await fetch(`/api/lyrics?id=${encodeURIComponent(wanted.id)}`);
+    if (!res.ok) throw new Error(String(res.status));
+    const body = (await res.json()) as Lyrics;
+    if (track === wanted) showLyrics(body);
+  } catch {
+    if (track !== wanted) return;
+    setNotice("Lyrics are not loading", "Trying again on its own.");
+    lyricsTimer = window.setTimeout(() => track === wanted && void loadLyrics(wanted), LYRICS_RETRY_MS);
+  } finally {
+    clearTimeout(slow);
+  }
+}
+
+function showLyrics(next: Lyrics): void {
+  lyrics = next;
+  active = -2;
+  notice.hidden = linesEl.hidden = plainEl.hidden = true;
+  if (next.kind === "synced") {
+    linesEl.replaceChildren(
+      ...next.lines.map((line) => {
+        const p = document.createElement("p");
+        p.dir = "auto";
+        p.textContent = line.text || "♪";
+        return p;
+      }),
+    );
+    linesEl.hidden = false;
+    linesEl.classList.add("still");
+    render();
+    void linesEl.offsetHeight;
+    linesEl.classList.remove("still");
+  } else if (next.kind === "plain") {
+    plainEl.textContent = next.text;
+    plainEl.scrollTop = 0;
+    plainEl.hidden = false;
+  } else if (next.kind === "instrumental") {
+    setNotice("Instrumental", "This one has no words.");
+  } else {
+    setNotice("No lyrics found", "Nobody has added lyrics for this song yet.");
+  }
+}
+
+function render(): void {
+  if (!track) return;
+  const position = Math.min(clock.position(Date.now()), track.durationMs);
+  progress.style.transform = `scaleX(${track.durationMs ? position / track.durationMs : 0})`;
+  if (lyrics?.kind !== "synced") return;
+  const index = activeLine(lyrics.lines, position + LEAD_MS);
+  if (index === active) return;
+  active = index;
+  const children = linesEl.children;
+  for (let i = 0; i < children.length; i++) {
+    children[i]!.className = i < index ? "past" : i === index ? "on" : "";
+  }
+  place();
+}
+
+function place(): void {
+  const current = linesEl.children[Math.max(0, active)] as HTMLElement | undefined;
+  if (!current) return;
+  const y = stage.clientHeight * 0.42 - current.offsetTop - current.offsetHeight / 2;
+  linesEl.style.transform = `translate3d(0, ${Math.round(y)}px, 0)`;
+}
+
+async function poll(retryQuota = false): Promise<void> {
+  if (polling) return;
+  polling = true;
+  clearTimeout(pollTimer);
+  let next = PLAYING_MS;
+  const abort = new AbortController();
+  const timeout = window.setTimeout(() => abort.abort(), 20_000);
+  try {
+    const sent = Date.now();
+    const res = await fetch(retryQuota ? "/api/now?retry=1" : "/api/now", { signal: abort.signal });
+    if (!res.ok) throw new Error(String(res.status));
+    const now = (await res.json()) as Now;
+    // The position was true about half a round trip ago.
+    if (now.status === "track" && now.playing) now.progressMs += Math.min(2000, (Date.now() - sent) / 2);
+    failures = 0;
+    next = apply(now);
+  } catch {
+    // Dead spots are normal in a car: keep the song running on the local clock and say so.
+    failures++;
+    status.textContent = "Offline";
+    if (!track) setNotice("No connection", "Trying again on its own.");
+    next = Math.min(15_000, 2000 * failures);
+  } finally {
+    clearTimeout(timeout);
+    polling = false;
+  }
+  if (!document.hidden) pollTimer = window.setTimeout(() => void poll(), next);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearTimeout(pollTimer);
+  else void poll();
+});
+window.addEventListener("online", () => void poll());
+window.addEventListener("resize", place);
+art.addEventListener("load", () => applyTint(art));
+if (document.fonts) void document.fonts.ready.then(place);
+window.setInterval(render, 100);
+void poll();

@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lyrics",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "lyrics.example.com", "custom_domain": true }],
+  "assets": { "directory": "./public" },
+  "durable_objects": { "bindings": [{ "name": "PLAYER", "class_name": "Player" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Player"] }],
+  "vars": { "PUBLIC_URL": "https://lyrics.example.com" },
+  "observability": { "enabled": true }
+}

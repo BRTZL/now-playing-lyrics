@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local runs. Production values are Worker secrets.
+PUBLIC_URL=http://127.0.0.1:8787
+SPOTIFY_CLIENT_ID=
+SPOTIFY_CLIENT_SECRET=

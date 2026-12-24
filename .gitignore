@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+.dev.vars
+public/
+worker-configuration.d.ts
+# Your own domain and account, copied from wrangler.jsonc
+wrangler.production.jsonc
+.DS_Store
+.env*
