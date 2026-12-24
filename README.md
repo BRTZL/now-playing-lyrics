@@ -6,9 +6,12 @@ A web page that shows the song playing on your Spotify account with its lyrics, 
 
 - A single Durable Object holds the Spotify login and polls the current song. Every open page shares that one connection, so viewers never sign in.
 - Lyrics come from [LRCLIB](https://lrclib.net), a free database that needs no key. Songs without timed lyrics show plain text.
+- Words fill as they are sung when the unofficial [Better Lyrics API](https://github.com/better-lyrics) has word timing for the song. It only answers for songs it already stores; for the rest the whole line lights up.
 - The page estimates the position between polls and takes its background color from the album cover.
 
-**The page is public.** Anyone with the URL can see what you are playing. The first Spotify account to connect owns the page, and no other account can replace it.
+- Buttons for previous, play, pause and next sit under the cover. Volume appears when the playing device allows remote volume.
+
+**The page is public, the controls are not.** Anyone with the URL can see what you are playing. To control playback, a screen has to be unlocked once: choose Unlock controls, scan the QR code with your phone, and approve it there. The first Spotify account to connect owns the page, and no other account can replace it.
 
 ## Set it up
 
@@ -43,7 +46,7 @@ pnpm test
 pnpm typecheck
 ```
 
-Tests run against a local fake of Spotify and need no credentials. One of them calls LRCLIB, so it needs a network connection.
+Tests run against a local fake of Spotify and need no credentials. Some call the lyrics sources, so they need a network connection.
 
 ## Before you use it
 

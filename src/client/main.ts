@@ -1,5 +1,7 @@
 import type { ConnectResult, Lyrics, Now, Track } from "../shared/types.ts";
-import { Clock, activeLine } from "./clock.ts";
+import { hideControls, holdsPlaying, setupControls, showControls } from "./controls.ts";
+import { Clock, activeLine, cueTimes, formatTime } from "./clock.ts";
+import { WordFill, wordNodes } from "./words.ts";
 import { applyTint } from "./tint.ts";
 
 const PLAYING_MS = 4000;
@@ -10,7 +12,7 @@ const LEAD_MS = 250;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const song = el("song"), art = el<HTMLImageElement>("art"), title = el("title"), artist = el("artist");
-const progress = el("progress"), status = el("status"), link = el<HTMLAnchorElement>("link");
+const progress = el("progress"), elapsed = el("elapsed"), duration = el("duration"), status = el("status"), link = el<HTMLAnchorElement>("link");
 const linesEl = el("lines"), plainEl = el("plain"), stage = el("stage");
 const notice = el("notice"), noticeTitle = el("notice-title"), noticeBody = el("notice-body");
 const noticeAction = el<HTMLAnchorElement>("notice-action");
@@ -19,11 +21,15 @@ const clock = new Clock();
 let track: Track | null = null;
 let playing = false;
 let lyrics: Lyrics | null = null;
+let cues: number[] = [];
+const fill = new WordFill();
 let active = -2;
 let failures = 0;
 let pollTimer = 0;
 let lyricsTimer = 0;
 let polling = false;
+/** Set when a refresh is asked for while one is running, so its older answer is not the last word. */
+let again = false;
 
 function setNotice(heading: string, body: string, action?: { label: string; href?: string; run?: () => void }): void {
   linesEl.hidden = plainEl.hidden = true;
@@ -44,6 +50,7 @@ function setNotice(heading: string, body: string, action?: { label: string; href
 }
 
 function clearSong(): void {
+  hideControls();
   track = null;
   lyrics = null;
   playing = false;
@@ -72,7 +79,7 @@ function showDisconnected(reason: "new" | "expired"): void {
   );
 }
 
-function apply(now: Now): number {
+function apply(now: Now & { unlocked: boolean }): number {
   if (now.status === "unavailable") {
     status.textContent = "Reconnecting";
     if (!track) setNotice("Spotify is not answering", "Trying again on its own.");
@@ -81,7 +88,7 @@ function apply(now: Now): number {
   status.textContent = "";
   switch (now.status) {
     case "track":
-      showTrack(now);
+      showTrack(now, now.unlocked);
       return now.playing ? Math.min(PLAYING_MS, Math.max(1000, now.track.durationMs - now.progressMs + 400)) : PLAYING_MS;
     case "other":
       clearSong();
@@ -107,11 +114,14 @@ function apply(now: Now): number {
   }
 }
 
-function showTrack(now: Extract<Now, { status: "track" }>): void {
+function showTrack(now: Extract<Now, { status: "track" }>, unlocked: boolean): void {
   const t = Date.now();
+  // Spotify can still report the old state for a moment after a tap.
+  now.playing = holdsPlaying() ?? now.playing;
   playing = now.playing;
   document.body.toggleAttribute("data-paused", !playing);
   if (!playing) status.textContent = "Paused";
+  showControls(now.playing, now.remote, unlocked);
   if (track?.id === now.track.id) {
     clock.correct(now.progressMs, now.playing, t);
     return;
@@ -120,6 +130,7 @@ function showTrack(now: Extract<Now, { status: "track" }>): void {
   clock.set(now.progressMs, now.playing, t);
   title.textContent = track.title;
   artist.textContent = track.artists.join(", ");
+  duration.textContent = formatTime(track.durationMs);
   document.title = `${track.title} · ${track.artists[0] ?? ""}`;
   if (track.art) art.src = track.art;
   else art.removeAttribute("src");
@@ -160,10 +171,14 @@ function showLyrics(next: Lyrics): void {
       ...next.lines.map((line) => {
         const p = document.createElement("p");
         p.dir = "auto";
-        p.textContent = line.text || "♪";
+        if (line.words) {
+          p.className = "worded";
+          p.append(...wordNodes(line.words));
+        } else p.textContent = line.text || "♪";
         return p;
       }),
     );
+    cues = cueTimes(next.lines, LEAD_MS);
     linesEl.hidden = false;
     linesEl.classList.add("still");
     render();
@@ -184,15 +199,29 @@ function render(): void {
   if (!track) return;
   const position = Math.min(clock.position(Date.now()), track.durationMs);
   progress.style.transform = `scaleX(${track.durationMs ? position / track.durationMs : 0})`;
+  const time = formatTime(position);
+  if (elapsed.textContent !== time) elapsed.textContent = time;
   if (lyrics?.kind !== "synced") return;
-  const index = activeLine(lyrics.lines, position + LEAD_MS);
-  if (index === active) return;
+  const index = activeLine(cues, position);
+  if (index === active) {
+    fill.show(position);
+    return;
+  }
   active = index;
   const children = linesEl.children;
   for (let i = 0; i < children.length; i++) {
-    children[i]!.className = i < index ? "past" : i === index ? "on" : "";
+    children[i]!.classList.toggle("past", i < index);
+    children[i]!.classList.toggle("on", i === index);
   }
+  fill.start(children[index] as HTMLElement | undefined, lyrics.lines[index]?.words);
+  fill.show(position);
   place();
+}
+
+/** Words need every frame; everything else is fine with the slower timer below. */
+function frame(): void {
+  if (playing && fill.active) render();
+  requestAnimationFrame(frame);
 }
 
 function place(): void {
@@ -203,7 +232,10 @@ function place(): void {
 }
 
 async function poll(retryQuota = false): Promise<void> {
-  if (polling) return;
+  if (polling) {
+    again = true;
+    return;
+  }
   polling = true;
   clearTimeout(pollTimer);
   let next = PLAYING_MS;
@@ -213,7 +245,7 @@ async function poll(retryQuota = false): Promise<void> {
     const sent = Date.now();
     const res = await fetch(retryQuota ? "/api/now?retry=1" : "/api/now", { signal: abort.signal });
     if (!res.ok) throw new Error(String(res.status));
-    const now = (await res.json()) as Now;
+    const now = (await res.json()) as Now & { unlocked: boolean };
     // The position was true about half a round trip ago.
     if (now.status === "track" && now.playing) now.progressMs += Math.min(2000, (Date.now() - sent) / 2);
     failures = 0;
@@ -228,6 +260,8 @@ async function poll(retryQuota = false): Promise<void> {
     clearTimeout(timeout);
     polling = false;
   }
+  if (again) next = 0;
+  again = false;
   if (!document.hidden) pollTimer = window.setTimeout(() => void poll(), next);
 }
 
@@ -239,5 +273,19 @@ window.addEventListener("online", () => void poll());
 window.addEventListener("resize", place);
 art.addEventListener("load", () => applyTint(art));
 if (document.fonts) void document.fonts.ready.then(place);
+setupControls({
+  refresh: () => void poll(),
+  setPlaying(next) {
+    if (!track) return;
+    playing = next;
+    clock.set(clock.position(Date.now()), next, Date.now());
+    document.body.toggleAttribute("data-paused", !next);
+    status.textContent = next ? "" : "Paused";
+  },
+  say(message) {
+    status.textContent = message;
+  },
+});
 window.setInterval(render, 100);
+requestAnimationFrame(frame);
 void poll();

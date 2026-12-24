@@ -6,7 +6,9 @@
   --s: 4%;
   --ground: hsl(var(--h), var(--s), 11%);
   --raised: hsl(var(--h), var(--s), 22%);
+  --pressed: hsl(var(--h), var(--s), 32%);
   --ink: hsl(var(--h), 45%, 95%);
+  --unsung: hsla(var(--h), 45%, 95%, 0.42);
   --ink-soft: hsl(var(--h), 18%, 72%);
   --edge: 4vmin;
   --line: clamp(30px, 4.9vw, 88px);
@@ -28,19 +30,23 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-body[data-song] { grid-template-columns: minmax(0, 27vw) minmax(0, 1fr); }
+/* The song sits on the right, away from the driver; it stays first in the document for the phone layout. */
+body[data-song] { grid-template-columns: minmax(0, 1fr) minmax(0, 27vw); }
+body[data-song] #stage { grid-area: 1 / 1; }
 
 .song {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  padding: var(--edge) 0 var(--edge) var(--edge);
+  padding: var(--edge) var(--edge) var(--edge) 0;
   min-height: 0;
 }
 
 .art {
+  flex: none;
+  margin-top: auto;
   width: 100%;
-  max-height: 52vh;
+  max-height: 44vh;
   aspect-ratio: 1;
   object-fit: contain;
   object-position: left top;
@@ -69,7 +75,63 @@ h1 {
   text-overflow: ellipsis;
 }
 
-.foot { margin-top: auto; padding-top: 2vh; }
+.time { flex: none; margin-top: 2.6vh; }
+.controls { flex: none; margin-top: 2.6vh; }
+.clock {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: clamp(15px, 1.35vw, 22px);
+  font-weight: 550;
+  line-height: 1.2;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.buttons, .volume { display: flex; align-items: center; justify-content: space-between; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button svg { width: 34px; height: 34px; }
+.controls button { flex: none; width: clamp(56px, 6.3vw, 88px); height: clamp(56px, 6.3vw, 88px); border-radius: 50%; }
+.controls .buttons button { background: var(--raised); }
+.controls .buttons svg { width: 60%; height: 60%; }
+.controls .buttons .main { width: clamp(68px, 7.7vw, 108px); height: clamp(68px, 7.7vw, 108px); background: var(--ink); color: var(--ground); }
+.controls .buttons .main svg { width: 48%; height: 48%; }
+.controls .buttons button:active, .volume button:active { background: var(--pressed); }
+.controls .buttons .main:active { background: var(--ink-soft); }
+.controls button:disabled { opacity: 0.3; cursor: default; }
+.volume { margin-top: 8px; }
+.controls .volume button { width: 64px; height: 64px; }
+.volume button:first-child { margin-left: -18px; }
+.volume button:last-child { margin-right: -18px; }
+.volume button svg { width: 30px; height: 30px; }
+/* Drawn in steps so it never reads as a second progress bar. */
+.level { flex: 1; display: flex; }
+.level i { flex: 1; height: 14px; border-radius: 3px; background: var(--raised); }
+.level i + i { margin-left: 5px; }
+.level .lit { background: var(--ink-soft); }
+.unlock {
+  flex: none;
+  min-height: 64px;
+  margin-top: 3vh;
+  padding: 0 20px;
+  gap: 10px;
+  border-radius: 32px;
+  background: var(--raised);
+  font-size: clamp(16px, 1.4vw, 22px);
+  font-weight: 600;
+}
+.unlock svg { width: 22px; height: 22px; }
+
+.foot { flex: none; margin-top: auto; padding-top: 2vh; }
 .bar { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
 #progress { height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: left; }
 
@@ -79,6 +141,7 @@ h1 {
   justify-content: space-between;
   align-items: center;
   gap: 0 16px;
+  padding-top: 8px;
   font-size: clamp(14px, 1.2vw, 19px);
   color: var(--ink-soft);
 }
@@ -90,11 +153,36 @@ h1 {
 
 .lines, .plain { padding: 0 var(--edge) 0 5vw; font-size: var(--line); font-weight: 700; line-height: 1.12; letter-spacing: -0.015em; }
 
+/* Lines fade out at the edges instead of being cut in half. */
+.view {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(transparent 3%, #000 20%, #000 78%, transparent 97%);
+  mask-image: linear-gradient(transparent 3%, #000 20%, #000 78%, transparent 97%);
+}
 .lines { position: absolute; left: 0; right: 0; top: 0; transition: transform 480ms cubic-bezier(0.22, 0.8, 0.25, 1); }
 .lines.still { transition: none; }
 .lines p { padding: 0.32em 0; opacity: 0.42; transition: opacity 320ms ease; overflow-wrap: break-word; text-wrap: balance; }
-.lines p.past { opacity: 0.2; }
-.lines p.on { opacity: 1; }
+.lines p.past { opacity: 0.28; }
+.lines p.on, .lines p.worded:not(.past) { opacity: 1; }
+.lines b { font-weight: inherit; white-space: nowrap; }
+.lines i {
+  font-style: normal;
+  color: var(--unsung);
+  background: linear-gradient(90deg, var(--ink) 47%, var(--unsung) 53%) 100% 0 / 220% 100% no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.lines .rtl i { background-image: linear-gradient(270deg, var(--ink) 47%, var(--unsung) 53%); background-position: 0 0; }
+/* Past lines are fully sung; the important flag beats a fill left half way by a seek. */
+.lines .past i { background-position: 0 0 !important; }
+.lines .past.rtl i { background-position: 100% 0 !important; }
 body[data-paused] .lines p.on { opacity: 0.65; }
 
 .plain {
@@ -136,7 +224,31 @@ body[data-song] .notice h2 { font-size: var(--line); }
   text-decoration: none;
   cursor: pointer;
 }
-a:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+.pairing {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  padding: var(--edge) 4vw;
+  background: var(--ground);
+  font-size: clamp(17px, 1.7vw, 28px);
+}
+.pairing > div + div { margin-left: 4vw; }
+.pairing h2 { font-size: clamp(28px, 3.4vw, 60px); line-height: 1.05; letter-spacing: -0.02em; }
+.pairing p { margin-top: 1em; line-height: 1.35; color: var(--ink-soft); }
+.pairing a { display: inline-flex; align-items: center; min-height: 48px; color: var(--ink); }
+.pairing .check, .approve .check { margin-top: 0.2em; font-size: 2.6em; font-weight: 700; line-height: 1.1; letter-spacing: 0.06em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.qr { flex: none; width: min(56vh, 28vw); border-radius: 12px; background: #fff; overflow: hidden; }
+.qr svg { display: block; width: 100%; }
+
+.approve { align-self: center; padding: 24px; max-width: 30em; font-size: 19px; line-height: 1.45; }
+.approve h1 { display: block; margin-bottom: 0.6em; font-size: 36px; font-weight: 700; line-height: 1.05; }
+.approve p { color: var(--ink-soft); }
+
+a:focus-visible, button:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
 
 @media (orientation: portrait) {
   :root { --edge: 20px; --line: clamp(30px, 8vw, 72px); }
@@ -150,10 +262,28 @@ a:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
   }
   .meta { margin: 0; align-self: center; }
   h1 { -webkit-line-clamp: 1; }
-  .foot { grid-column: 1 / -1; padding-top: 16px; }
+  .foot, .controls, .unlock, .time { grid-column: 1 / -1; }
+  .art { margin-top: 0; }
+  .time { margin-top: 14px; }
+  .controls button { width: 64px; height: 64px; }
+  .controls .buttons .main { width: 76px; height: 76px; }
+  .controls, .unlock { margin-top: 12px; }
+  .foot { padding-top: 12px; }
+  body[data-song] #stage { grid-area: auto; }
+  .pairing { flex-direction: column; justify-content: center; align-items: flex-start; }
+  .pairing > div + div { margin: 24px 0 0; }
+  .qr { width: 60vw; }
   #stage { height: auto; }
   .lines, .plain { padding-left: var(--edge); }
   .notice { left: var(--edge); }
+}
+
+/* Short browser windows: the controls keep their size, the cover gives way. */
+@media (orientation: landscape) and (max-height: 740px) {
+  .art { max-height: 28vh; }
+  h1 { -webkit-line-clamp: 1; }
+  .time, .controls { margin-top: 2vh; }
+  .volume { margin-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

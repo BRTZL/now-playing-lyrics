@@ -1,4 +1,5 @@
 import type { Line, Lyrics, Track } from "../shared/types.ts";
+import { agrees, findWords } from "./words.ts";
 
 const LRCLIB = "https://lrclib.net/api";
 const HEADERS = { "User-Agent": "now-playing-lyrics/1.0" };
@@ -92,8 +93,18 @@ async function query<T>(path: string, params: Record<string, string>): Promise<T
   return res.json<T>();
 }
 
-/** Throws when LRCLIB is unreachable, so an outage is never cached as "no lyrics". */
+/** Adds word timing when a second source has it for this exact song. */
 export async function findLyrics(track: Track): Promise<Lyrics> {
+  const [known, words] = await Promise.all([findLines(track).catch((error: unknown) => ({ error })), findWords(track)]);
+  if ("error" in known) {
+    if (words && agrees(words, track, { kind: "none" })) return { kind: "synced", lines: words.lines };
+    throw known.error;
+  }
+  return words && agrees(words, track, known) ? { kind: "synced", lines: words.lines } : known;
+}
+
+/** Throws when LRCLIB is unreachable, so an outage is never cached as "no lyrics". */
+async function findLines(track: Track): Promise<Lyrics> {
   const artist = track.artists[0] ?? "";
   const title = cleanTitle(track.title);
 

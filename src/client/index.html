@@ -16,8 +16,24 @@
         <h1 id="title" dir="auto"></h1>
         <p id="artist" dir="auto"></p>
       </div>
-      <div class="foot">
+      <div class="time">
         <div class="bar"><div id="progress"></div></div>
+        <div class="clock"><span id="elapsed"></span><span id="duration"></span></div>
+      </div>
+      <div class="controls" id="controls" hidden>
+        <div class="buttons">
+          <button id="previous" type="button" aria-label="Previous song"></button>
+          <button id="toggle" class="main" type="button" aria-label="Pause"></button>
+          <button id="next" type="button" aria-label="Next song"></button>
+        </div>
+        <div class="volume" id="volume" hidden>
+          <button id="quieter" type="button" aria-label="Volume down"></button>
+          <div class="level" id="level"></div>
+          <button id="louder" type="button" aria-label="Volume up"></button>
+        </div>
+      </div>
+      <button class="unlock" id="unlock" type="button" hidden></button>
+      <div class="foot">
         <div class="row">
           <span id="status" role="status"></span>
           <a id="link" target="_blank" rel="noopener">
@@ -28,12 +44,22 @@
       </div>
     </aside>
     <main id="stage">
-      <div class="lines" id="lines" hidden></div>
+      <div class="view"><div class="lines" id="lines" hidden></div></div>
       <div class="plain" id="plain" dir="auto" hidden></div>
       <div class="notice" id="notice" hidden>
         <h2 id="notice-title"></h2>
         <p id="notice-body"></p>
         <a class="button" id="notice-action" hidden></a>
+      </div>
+      <div class="pairing" id="pairing" hidden>
+        <div class="qr" id="qr"></div>
+        <div>
+          <h2>Scan to unlock controls</h2>
+          <p>Approve on your phone if it shows this number:</p>
+          <p class="check" id="check"></p>
+          <button class="button" id="pairing-cancel" type="button">Cancel</button>
+          <p>On your own phone? <a href="/login">Sign in here instead</a></p>
+        </div>
       </div>
     </main>
     <script src="/main.js"></script>

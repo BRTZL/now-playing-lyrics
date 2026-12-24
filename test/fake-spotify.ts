@@ -12,10 +12,15 @@ export function fakeSpotify(port: number) {
     polls: 0,
     refreshes: 0,
     reused: 0,
+    onCommand: (_command: string, _query: URLSearchParams) => {},
     expireAccess() {
       state.validAccess = "";
     },
     validAccess: "",
+    scope: "user-read-currently-playing user-read-playback-state user-modify-playback-state",
+    commands: [] as string[],
+    failCommand: null as null | number,
+    paths: [] as string[],
   };
   const server = createServer(async (req, res) => {
     const send = (status: number, body?: unknown, headers = {}) => {
@@ -39,17 +44,29 @@ export function fakeSpotify(port: number) {
       state.generation++;
       const access = `access-${state.generation}`;
       state.validAccess = access;
-      return send(200, { access_token: access, expires_in: 3600, refresh_token: `refresh-${state.generation}` });
+      return send(200, { access_token: access, expires_in: 3600, refresh_token: `refresh-${state.generation}`, scope: state.scope });
     }
     if (path === "/v1/me") return state.allowed ? send(200, { id: state.user }) : send(403, {});
-    state.polls++;
+    const command = /^\/v1\/me\/player\/(play|pause|next|previous|volume)$/.exec(path)?.[1];
+    if (!command) {
+      state.polls++;
+      state.paths.push(path);
+    }
     if (req.headers.authorization !== `Bearer ${state.validAccess}`) return send(401, {});
+    if (command) {
+      state.commands.push(`${req.method} ${req.url!.replace("/v1/me/player/", "")}`);
+      if (state.failCommand) return send(state.failCommand, {});
+      state.onCommand(command, new URL(req.url!, "http://x").searchParams);
+      return send(204);
+    }
     if (state.failNext) {
       const f = state.failNext;
       state.failNext = null;
       return send(f.status, f.body ?? {}, f.headers);
     }
-    return state.current ? send(200, state.current) : send(204);
+    if (!state.current) return send(204);
+    // Only the full player endpoint describes the device.
+    return send(200, path.endsWith("/currently-playing") ? { ...state.current, device: undefined } : state.current);
   });
   server.listen(port, "127.0.0.1");
   return { state, close: () => server.close() };

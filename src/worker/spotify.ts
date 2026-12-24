@@ -1,4 +1,4 @@
-import type { Now, Track } from "../shared/types.ts";
+import type { Now, Remote, Track } from "../shared/types.ts";
 
 interface SpotifyImage { url: string; width: number | null }
 interface SpotifyItem {
@@ -16,6 +16,9 @@ export interface CurrentlyPlaying {
   progress_ms: number | null;
   currently_playing_type?: string;
   item: SpotifyItem | null;
+  /** Only /me/player includes the device; /me/player/currently-playing does not. */
+  device?: { is_restricted: boolean; supports_volume: boolean; volume_percent: number | null };
+  actions?: { disallows?: Record<string, boolean> };
 }
 
 export type Snapshot = Extract<Now, { status: "track" | "other" | "idle" }>;
@@ -24,11 +27,21 @@ export function toSnapshot(body: CurrentlyPlaying | null): Snapshot {
   if (!body) return { status: "idle" };
   const { item, is_playing: playing } = body;
   if (item?.type === "track") {
-    return { status: "track", playing, progressMs: body.progress_ms ?? 0, track: toTrack(item) };
+    return { status: "track", playing, progressMs: body.progress_ms ?? 0, track: toTrack(item), remote: toRemote(body) };
   }
   const type = item?.type ?? body.currently_playing_type;
   if (type === "episode" || type === "ad") return { status: "other", kind: type, playing };
   return playing ? { status: "other", kind: "unknown", playing } : { status: "idle" };
+}
+
+function toRemote({ device, actions }: CurrentlyPlaying): Remote | null {
+  if (!device) return null;
+  return {
+    restricted: device.is_restricted,
+    next: !actions?.disallows?.skipping_next,
+    previous: !actions?.disallows?.skipping_prev,
+    volume: device.supports_volume ? device.volume_percent : null,
+  };
 }
 
 function toTrack(item: SpotifyItem): Track {
