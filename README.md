@@ -16,6 +16,7 @@ This project is not affiliated with Spotify, LRCLIB or Better Lyrics.
 - The first Spotify account to sign in owns the copy, and no other account can replace it. Spotify ends logins after 6 months; sign in again on one browser and every approved screen works again.
 - A car or TV can sign in without typing: choose **Use my phone**, scan the QR code, check that both screens show the same number, and approve.
 - Previous, play, pause and next sit under the cover. Volume appears when the playing device allows it.
+- **Settings** moves the song panel to the left or right, or hides it for lyrics only. Each browser remembers its own choice.
 - Lyrics come from [LRCLIB](https://lrclib.net), a free database that needs no key. Songs without timed lyrics show plain text.
 
 ## Set it up
@@ -72,7 +73,7 @@ Everything stays in your Cloudflare account:
 - Your Spotify login and account ID, and a hash of each signed-in browser's token.
 - A cache of lyrics for songs you played, and QR sign-ins that are waiting for approval.
 
-**Account > Sign out** signs out one browser. **Account > Disconnect Spotify** signs out every browser and deletes all of the above at once. The next account to sign in then owns the copy.
+**Settings > Sign out** signs out one browser. **Settings > Disconnect Spotify** signs out every browser and deletes all of the above at once. The next account to sign in then owns the copy.
 
 Song title, artist, album and length are sent to LRCLIB to find lyrics, and to the Better Lyrics API if you turn it on.
 

@@ -3,6 +3,7 @@ import { hideControls, holdsPlaying, setupControls, showControls } from "./contr
 import { Clock, activeLine, cueTimes, formatTime } from "./clock.ts";
 import { WordFill, wordNodes } from "./words.ts";
 import { applyTint } from "./tint.ts";
+import { setupPanel } from "./panel.ts";
 import { openAccount, closeAccount, setupSession, startPairing, stopPairing } from "./session.ts";
 
 const PLAYING_MS = 4000;
@@ -21,7 +22,7 @@ const PHONE = "(orientation: portrait) and (max-width: 600px)";
 
 interface Action { label: string; href?: string; run?: () => void }
 /** Offered wherever no song is showing, so signing out never depends on playing something. */
-const ACCOUNT: Action = { label: "Account", run: openAccount };
+const SETTINGS: Action = { label: "Settings", run: openAccount };
 
 const clock = new Clock();
 let track: Track | null = null;
@@ -96,7 +97,7 @@ function apply(now: Now): number {
   if (now.status !== "disconnected" && now.status !== "unavailable") stopPairing();
   if (now.status === "unavailable") {
     status.textContent = "Reconnecting";
-    if (!track) setNotice("Spotify is not answering", "Trying again on its own.", ACCOUNT);
+    if (!track) setNotice("Spotify is not answering", "Trying again on its own.", SETTINGS);
     return Math.max(PLAYING_MS, now.retryInMs);
   }
   status.textContent = "";
@@ -106,13 +107,13 @@ function apply(now: Now): number {
       return now.playing ? Math.min(PLAYING_MS, Math.max(1000, now.track.durationMs - now.progressMs + 400)) : PLAYING_MS;
     case "other":
       clearSong();
-      if (now.kind === "episode") setNotice("Podcast playing", "Lyrics come back with the next song.", ACCOUNT);
-      else if (now.kind === "ad") setNotice("Ad break", "Lyrics come back with the next song.", ACCOUNT);
-      else setNotice("One moment", "Spotify has not said what is playing yet.", ACCOUNT);
+      if (now.kind === "episode") setNotice("Podcast playing", "Lyrics come back with the next song.", SETTINGS);
+      else if (now.kind === "ad") setNotice("Ad break", "Lyrics come back with the next song.", SETTINGS);
+      else setNotice("One moment", "Spotify has not said what is playing yet.", SETTINGS);
       return PLAYING_MS;
     case "idle":
       clearSong();
-      setNotice("Nothing playing", "Start a song on Spotify and its lyrics show up here.", ACCOUNT);
+      setNotice("Nothing playing", "Start a song on Spotify and its lyrics show up here.", SETTINGS);
       return IDLE_MS;
     case "disconnected":
       closeAccount();
@@ -124,7 +125,7 @@ function apply(now: Now): number {
       setNotice("Spotify limit reached", "Spotify has stopped answering for now. Try again in a few minutes.", {
         label: "Try again",
         run: () => void poll(true),
-      }, ACCOUNT);
+      }, SETTINGS);
       return 60_000;
   }
 }
@@ -288,6 +289,7 @@ window.addEventListener("online", () => void poll());
 window.addEventListener("resize", place);
 art.addEventListener("load", () => applyTint(art));
 if (document.fonts) void document.fonts.ready.then(place);
+setupPanel(place);
 setupSession(() => void poll());
 setupControls({
   refresh: () => void poll(),

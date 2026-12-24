@@ -39,13 +39,14 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z" /></svg>
             Open on Spotify
           </a>
-          <button id="account-open" type="button">Account</button>
+          <button id="account-open" type="button">Settings</button>
         </div>
       </div>
     </aside>
     <main id="stage">
       <div class="view"><div class="lines" id="lines" hidden></div></div>
       <div class="plain" id="plain" dir="auto" hidden></div>
+      <button class="reveal" id="account-open-small" type="button" aria-label="Settings"></button>
       <div class="notice" id="notice" hidden>
         <h2 id="notice-title"></h2>
         <p id="notice-body"></p>
@@ -63,13 +64,18 @@
       </div>
       <div class="pairing" id="account" hidden>
         <div>
-          <h2>Your account</h2>
-          <p>Only screens you approve can see what you play. This one stays signed in until you sign out.</p>
-          <button class="button" id="sign-out" type="button">Sign out</button>
-          <button class="button quiet" id="account-close" type="button">Back</button>
-          <p>Disconnecting signs out all your screens and deletes your Spotify login from this site.</p>
+          <h2>Settings</h2>
+          <p id="panel-label">Song and controls</p>
+          <div class="choice" id="panel-side" role="group" aria-labelledby="panel-label">
+            <button type="button" value="left">Left</button>
+            <button type="button" value="right">Right</button>
+            <button type="button" value="hidden">Hidden</button>
+          </div>
+          <p>Signing out affects only this screen. Disconnecting signs out every screen and deletes your Spotify login from this site.</p>
+          <button class="button quiet" id="sign-out" type="button">Sign out</button>
           <button class="button quiet" id="disconnect" type="button">Disconnect Spotify</button>
           <p id="account-message" role="status"></p>
+          <button class="button" id="account-close" type="button">Done</button>
         </div>
       </div>
     </main>

@@ -1,4 +1,5 @@
 import { renderSVG } from "uqr";
+import settingsIcon from "./icons/settings.svg";
 import type { Pairing } from "../shared/types.ts";
 
 const CLAIM_MS = 2000;
@@ -80,7 +81,8 @@ async function leave(path: string): Promise<void> {
 export function setupSession(onChange: () => void): void {
   refresh = onChange;
   el("pairing-cancel").onclick = stopPairing;
-  el("account-open").onclick = openAccount;
+  el("account-open-small").innerHTML = settingsIcon;
+  el("account-open").onclick = el("account-open-small").onclick = openAccount;
   el("account-close").onclick = closeAccount;
   signOut.onclick = () => void leave("/api/sign-out");
   disconnect.onclick = () => {
