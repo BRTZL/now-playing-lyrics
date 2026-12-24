@@ -42,16 +42,14 @@ body[data-song] #stage { grid-area: 1 / 1; }
   min-height: 0;
 }
 
-/* On wide, low screens the cover gives way, never the title or the buttons. */
+/* The cover is always as wide as the panel. On low screens it gets shorter and is cropped, so the title and the buttons keep their room. */
 .art {
   flex: 0 1 auto;
   min-height: 0;
   margin-top: auto;
   width: 100%;
-  max-height: 44vh;
   aspect-ratio: 1;
-  object-fit: contain;
-  object-position: left top;
+  object-fit: cover;
   border-radius: 8px;
 }
 .art:not([src]) { visibility: hidden; }
