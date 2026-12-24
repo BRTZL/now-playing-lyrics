@@ -2,6 +2,14 @@
 
 A web page that shows the song you are playing on Spotify with its lyrics, in time with the music. Built for a car screen: large text, dark, big buttons, no typing. You run your own copy on Cloudflare Workers, on the free plan.
 
+![Lyrics filling word by word next to the cover and playback buttons](docs/demo.gif)
+
+| Car or tablet | Lyrics only | Phone |
+|---|---|---|
+| ![Lyrics beside the cover and controls](docs/car.png) | ![Lyrics across the full screen](docs/lyrics-only.png) | ![Phone layout with the song on top](docs/phone.png) |
+
+The song, words and cover in these pictures are made up for the demo.
+
 ## Read this first
 
 - **This app does things Spotify's rules prohibit.** The [developer policy](https://developer.spotify.com/policy) effective 7 January 2027 says not to create a product "integrated with streams or any other content from another service", "including but not limited to song lyrics" (III.5), and "Do not synchronize any sound recordings with any visual media" (III.6). Read the policy and the [terms](https://developer.spotify.com/terms) and decide for yourself. Spotify can turn off your app's access.
@@ -15,34 +23,44 @@ This project is not affiliated with Spotify, LRCLIB or Better Lyrics.
 - The page is private. A browser shows your music only after you sign in on it or approve it from your phone, and it then stays signed in.
 - The first Spotify account to sign in owns the copy, and no other account can replace it. Spotify ends logins after 6 months; sign in again on one browser and every approved screen works again.
 - A car or TV can sign in without typing: choose **Use my phone**, scan the QR code, check that both screens show the same number, and approve.
+
+  <img src="docs/sign-in.png" alt="QR code sign-in screen" width="480">
+
 - Previous, play, pause and next sit under the cover. Volume appears when the playing device allows it.
 - **Settings** moves the song panel to the left or right, or hides it for lyrics only. Each browser remembers its own choice.
 - Lyrics come from [LRCLIB](https://lrclib.net), a free database that needs no key. Songs without timed lyrics show plain text.
 
 ## Set it up
 
-You need a Cloudflare account, Node.js, pnpm, and Spotify Premium on the account that owns the Spotify app. You do not need a domain.
+You need a free Cloudflare account and Spotify Premium. You do not need a domain. Either way takes about 10 minutes.
 
-1. Install and deploy:
+### One click
 
-   ```sh
-   pnpm install
-   pnpm wrangler login
-   pnpm run deploy
-   ```
+1. In the [Spotify dashboard](https://developer.spotify.com/dashboard), choose **Create app** and tick **Web API**. The form wants a redirect URI: enter `https://example.com/callback` for now. Then open the app's **Settings** and keep the client ID and client secret at hand.
+2. Press the button and paste the two values when Cloudflare asks for them:
 
-   The last command prints your address, such as `https://lyrics.<your-subdomain>.workers.dev`.
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/BRTZL/now-playing-lyrics)
 
-2. Create an app in the [Spotify dashboard](https://developer.spotify.com/dashboard). Turn on Web API and set the redirect URI to your address followed by `/callback`.
-3. In the app's user management, add your own name and Spotify email. Leave everyone else out: until you sign in, anyone on that list could claim the copy.
-4. Store the app's credentials. Each command asks for the value:
-
-   ```sh
-   pnpm wrangler secret put SPOTIFY_CLIENT_ID
-   pnpm wrangler secret put SPOTIFY_CLIENT_SECRET
-   ```
-
+3. Cloudflare shows your new address, such as `https://lyrics.<your-subdomain>.workers.dev`. Back in the Spotify app's settings, replace the redirect URI with that address followed by `/callback`.
+4. In the Spotify app's **User Management**, add your own name and Spotify email. Add nobody else: until you sign in, anyone on that list could claim the page.
 5. Open your address and sign in.
+
+Cloudflare copies this repository to your GitHub account and redeploys whenever you push to it.
+
+### From a terminal
+
+With Node.js and pnpm installed:
+
+```sh
+git clone https://github.com/BRTZL/now-playing-lyrics
+cd now-playing-lyrics
+pnpm install
+pnpm go-live
+```
+
+`pnpm go-live` logs you in to Cloudflare, deploys, tells you exactly what to enter in the Spotify dashboard, stores your credentials as encrypted Worker secrets, and checks that sign-in is wired up. It is safe to run again.
+
+To do it by hand instead: `pnpm run deploy`, then `pnpm wrangler secret put SPOTIFY_CLIENT_ID` and `pnpm wrangler secret put SPOTIFY_CLIENT_SECRET`.
 
 ### Use your own domain
 
@@ -51,16 +69,9 @@ The domain has to be on your Cloudflare account. Copy `wrangler.jsonc` to `wrang
 ```jsonc
 "workers_dev": false,
 "routes": [{ "pattern": "lyrics.example.com", "custom_domain": true }],
-"vars": { "PUBLIC_URL": "https://lyrics.example.com", "WORD_TIMING": "off" },
 ```
 
-Add `https://lyrics.example.com/callback` as a redirect URI in the Spotify dashboard, then pass the config to each command:
-
-```sh
-pnpm run deploy --config wrangler.production.jsonc
-pnpm wrangler secret put SPOTIFY_CLIENT_ID --config wrangler.production.jsonc
-pnpm wrangler secret put SPOTIFY_CLIENT_SECRET --config wrangler.production.jsonc
-```
+Then run `pnpm go-live --config wrangler.production.jsonc`, and later `pnpm run deploy --config wrangler.production.jsonc` for updates.
 
 ### Word-by-word lyrics
 

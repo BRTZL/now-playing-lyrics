@@ -1,4 +1,4 @@
 # Copy to .dev.vars for local runs. Production values are Worker secrets.
-PUBLIC_URL=http://127.0.0.1:8787
+# Both come from your own app in the Spotify dashboard: https://developer.spotify.com/dashboard
 SPOTIFY_CLIENT_ID=
 SPOTIFY_CLIENT_SECRET=
